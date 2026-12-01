@@ -6,6 +6,15 @@ const PULL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#]|$)/;
 const RED = "#c62828";
 const GREY = "#616161";
 
+// The id of the button's right-click menu item, and the storage key of its checked state.
+const FOCUS = "focus";
+
+async function focusesTab() {
+  const { [FOCUS]: focus = true } = await chrome.storage.local.get(FOCUS);
+
+  return focus;
+}
+
 async function show(tabId, badge, title, color = GREY) {
   await chrome.action.setBadgeBackgroundColor({ tabId, color });
   await chrome.action.setBadgeText({ tabId, text: badge });
@@ -49,7 +58,7 @@ async function review(tab) {
 
   await show(tab.id, "…", `Opening ${name} in Rex…`);
 
-  const reply = await ask({ owner, repo, number: Number(number) });
+  const reply = await ask({ owner, repo, number: Number(number), focus: await focusesTab() });
 
   if (!reply.ok) {
     await show(tab.id, "!", `Opening ${name} failed: ${reply.error}`, RED);
@@ -62,3 +71,20 @@ async function review(tab) {
 }
 
 chrome.action.onClicked.addListener(review);
+
+// Chrome keeps menu items across restarts, so the item is made once per install or update.
+chrome.runtime.onInstalled.addListener(async () => {
+  chrome.contextMenus.create({
+    id: FOCUS,
+    type: "checkbox",
+    title: "Bring the review tab to the front in Rex",
+    contexts: ["action"],
+    checked: await focusesTab(),
+  });
+});
+
+chrome.contextMenus.onClicked.addListener(async (info) => {
+  if (info.menuItemId === FOCUS) {
+    await chrome.storage.local.set({ [FOCUS]: info.checked });
+  }
+});

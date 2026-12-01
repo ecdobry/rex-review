@@ -1,7 +1,8 @@
 -- Opens a GitHub pull request in a Rex review tab.
 --
 -- The native messaging host runs this with `rex do review.lua --json --args <json>`. The arguments
--- are the pull request ({ owner, repo, number }) and the user's `settings`:
+-- are the pull request ({ owner, repo, number }), `focus`, and the user's `settings`.
+-- `focus = false` leaves the tab in the background; it defaults to true. The settings are:
 --
 --   repository  Where the local clone is, such as "~/src/{owner}/{repo}".
 --   checkout    Where the pull request's checkout goes, such as "~/reviews/{repo}/{number}".
@@ -15,7 +16,7 @@
 --
 -- The clone must have GitHub as its `origin` remote. A clone with a .jj directory gets a jj
 -- workspace. Any other git clone gets a git worktree. A pull request whose tab is open gets that
--- tab focused, and a checkout that exists is opened as it is.
+-- tab again, and a checkout that exists is opened as it is.
 
 local SHELL = "com.superlogical.terminal.shell"
 
@@ -112,6 +113,10 @@ local function check(args)
     if type(args.settings[key]) ~= "string" or args.settings[key] == "" then
       fail(("settings.%s must be a non-empty string."):format(key))
     end
+  end
+
+  if args.focus ~= nil and type(args.focus) ~= "boolean" then
+    fail(("`focus` must be true or false, not %s."):format(tostring(args.focus)))
   end
 end
 
@@ -455,6 +460,12 @@ local function open(args)
     tab = "new"
   end
 
+  local warning = nil
+
+  if args.focus ~= false then
+    warning = show(session_id, window_id)
+  end
+
   return {
     session_id = session_id,
     window_id = window_id,
@@ -463,7 +474,7 @@ local function open(args)
     base = values.base,
     created = created,
     tab = tab,
-    warning = show(session_id, window_id),
+    warning = warning,
   }
 end
 

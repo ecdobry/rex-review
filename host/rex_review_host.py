@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chrome native messaging host that opens a GitHub pull request in Rex.
 
-The extension sends one message, {"owner", "repo", "number"}. The host runs
+The extension sends one message, {"owner", "repo", "number", "focus"}. The host runs
 review.lua with it and with the settings from the JSON file that
 REX_REVIEW_CONFIG names:
 
@@ -17,7 +17,7 @@ import struct
 import subprocess
 import sys
 
-FIELDS = ("owner", "repo", "number")
+FIELDS = ("owner", "repo", "number", "focus")
 CONFIG_KEYS = ("rex", "script", "settings")
 
 # review.lua's own time limits add up to about 1200 seconds: 300 to fetch, 600 to make a checkout,
@@ -64,7 +64,7 @@ def load_config():
 
 
 def open_review(message, config):
-    args = {key: message.get(key) for key in FIELDS}
+    args = {key: message[key] for key in FIELDS if key in message}
     args["settings"] = config["settings"]
     command = [config["rex"], "do", config["script"], "--json", "--args", json.dumps(args)]
 

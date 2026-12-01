@@ -17,7 +17,8 @@ Chrome extension ──native messaging──▶ rex-review-host ──rex do─
    1. It finds your local clone, and runs `gh pr view` to get the pull request's branches.
    2. It fetches both branches from `origin`. It takes the head commit and the fork point that GitHub diffs it against.
    3. It checks the head commit out in a new jj workspace, or a git worktree for a plain git clone. A checkout that exists stays as it is.
-   4. It opens a tab labelled `<owner>/<repo>#<number>` in the review session, with your layout. If that tab is open already, it focuses it.
+   4. It opens a tab labelled `<owner>/<repo>#<number>` in the review session, with your layout. If that tab is open already, it uses that tab.
+   5. It brings the tab to the front in Rex, unless you turned that off. See [Open tabs in the background](#open-tabs-in-the-background).
 
 ## Install with Nix
 
@@ -46,6 +47,10 @@ After you rebuild:
 2. Click **Load unpacked** and select `~/.local/share/rex-review/extension`. You do this once. The directory's files follow each rebuild, so click the extension's reload button after an update.
 3. Run `gh auth login` if `gh` isn't logged in.
 4. In Rex.app, turn on **Remote Control** under **Settings › General**, so the app can switch to the new tab. Without it, the tab opens in the review session, and the extension's tooltip warns you.
+
+### Open tabs in the background
+
+Right-click the extension's button and clear **Bring the review tab to the front in Rex**. Each click then opens or reuses the tab, but Rex stays where it is, and Remote Control isn't needed. Select the item again to switch it back on. Chrome keeps the choice across restarts.
 
 The module supports macOS and Google Chrome only.
 

@@ -75,7 +75,7 @@ class HostTest(unittest.TestCase):
         return unframe(done.stdout)
 
     def test_forwards_the_pull_request_and_settings(self):
-        message = {"owner": "o", "repo": "r", "number": 7, "extra": "dropped"}
+        message = {"owner": "o", "repo": "r", "number": 7, "focus": False, "extra": "dropped"}
         reply = self.run_host(frame(message))
 
         self.assertEqual(reply, {"ok": True, "result": {"tab": "new"}})
@@ -85,8 +85,13 @@ class HostTest(unittest.TestCase):
         self.assertEqual(argv[:4], ["do", "/review.lua", "--json", "--args"])
         self.assertEqual(
             json.loads(argv[4]),
-            {"owner": "o", "repo": "r", "number": 7, "settings": {"x": 1}},
+            {"owner": "o", "repo": "r", "number": 7, "focus": False, "settings": {"x": 1}},
         )
+
+    def test_leaves_out_a_field_the_message_doesnt_have(self):
+        self.run_host(frame({"owner": "o", "repo": "r", "number": 7}))
+
+        self.assertNotIn("focus", json.loads(self.argv.read_text().splitlines()[4]))
 
     def test_reports_the_script_error_without_its_prefix(self):
         reply = self.run_host(
