@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Review in Rex",
+  "name": "Rex Review",
   "version": "1.0.0",
   "description": "Open the GitHub pull request in this tab in a Rex review tab.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsI9LZOCLncQidPkWFPnwK1LefF/0bbwGcBHGRaFOdTPn3JtN2TJ2v5g+rW2iPyhwMShIHwzDImHT8k8AWRBgB9YKDdyGIVGB3uNVtTMkBieXn5/yHqrs/Ygtt2FD/tBNdC3NuCsl0LsAq53EwkfOonZu+8ik6GDJ6f571IrlXtID1/CrSeqXWveTEq4IFK0B02WSA3nGmJnn8P5sZ8iXDNbP/WDdtcHoPabjMjNqpUYw7pj7XTTMWGqEYkTLPzx9FGCX9ALIl6foBSHZT/IDkAGzMM4q21pUlq392z0rCyLPRLORvPalx9gsKgODzfPXKBQ20RMA2+2VgNeTWRo3lQIDAQAB",
   "permissions": ["activeTab", "nativeMessaging"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_title": "Review in Rex" },
+  "action": { "default_title": "Rex Review" },
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+R" },
