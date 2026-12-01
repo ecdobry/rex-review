@@ -8,16 +8,26 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HOST = Path(__file__).with_name("rex_review_host.py")
 
-# A stand-in for the rex CLI. It records its arguments, then prints what FAKE_REX_STDOUT says and
-# exits with FAKE_REX_CODE.
+# A stand-in for the rex CLI. It records its arguments, sleeps for FAKE_REX_SLEEP seconds if that is
+# set, prints FAKE_REX_STDOUT and FAKE_REX_STDERR, and exits with FAKE_REX_CODE.
 FAKE_REX = """#!/bin/sh
 printf '%s\\n' "$@" > "$FAKE_REX_ARGV"
+[ -n "$FAKE_REX_SLEEP" ] && exec sleep "$FAKE_REX_SLEEP"
 printf '%s' "$FAKE_REX_STDOUT"
+printf '%s' "$FAKE_REX_STDERR" >&2
 exit "${FAKE_REX_CODE:-0}"
 """
+
+
+def host_module():
+    sys.path.insert(0, str(HOST.parent))
+    import rex_review_host
+
+    return rex_review_host
 
 
 def frame(message):
@@ -107,17 +117,53 @@ class HostTest(unittest.TestCase):
         self.assertFalse(reply["ok"])
         self.assertIn("JSONDecodeError", reply["error"])
 
+    def test_reports_stdout_when_stderr_is_only_whitespace(self):
+        reply = self.run_host(
+            frame({"owner": "o", "repo": "r", "number": 7}),
+            FAKE_REX_CODE="1",
+            FAKE_REX_STDOUT="Error: no clone",
+            FAKE_REX_STDERR="\n",
+        )
+
+        self.assertEqual(reply, {"ok": False, "error": "no clone"})
+
+    def test_reports_a_failure_that_printed_nothing(self):
+        reply = self.run_host(
+            frame({"owner": "o", "repo": "r", "number": 7}), FAKE_REX_CODE="3", FAKE_REX_STDOUT=""
+        )
+
+        self.assertFalse(reply["ok"])
+        self.assertIn("exited with status 3 and printed nothing", reply["error"])
+
+    def test_names_the_config_file_and_the_missing_key(self):
+        self.config.write_text(json.dumps({"rex": str(self.rex), "settings": {}}))
+
+        reply = self.run_host(frame({"owner": "o", "repo": "r", "number": 7}))
+
+        self.assertFalse(reply["ok"])
+        self.assertIn(f"{self.config} has no script.", reply["error"])
+
+    def test_reports_a_timeout(self):
+        host = host_module()
+        config = json.loads(self.config.read_text())
+        env = {"FAKE_REX_ARGV": str(self.argv), "FAKE_REX_SLEEP": "5"}
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(host, "TIMEOUT_SECONDS", 0.2):
+            reply = host.open_review({"owner": "o", "repo": "r", "number": 7}, config)
+
+        self.assertEqual(
+            reply, {"ok": False, "error": "Rex didn't open the pull request within 0.2 seconds."}
+        )
+
 
 class FramingTest(unittest.TestCase):
     def test_round_trips_a_message(self):
-        sys.path.insert(0, str(HOST.parent))
-        import rex_review_host
-
+        host = host_module()
         stream = io.BytesIO()
-        rex_review_host.write_message(stream, {"a": "ü"})
+        host.write_message(stream, {"a": "ü"})
         stream.seek(0)
 
-        self.assertEqual(rex_review_host.read_message(stream), {"a": "ü"})
+        self.assertEqual(host.read_message(stream), {"a": "ü"})
 
 
 if __name__ == "__main__":

@@ -12,6 +12,30 @@ async function show(tabId, badge, title, color = GREY) {
   await chrome.action.setTitle({ tabId, title });
 }
 
+// Sends one message to the host and resolves with its reply. Chrome stops a service worker when one
+// sendNativeMessage call runs longer than 5 minutes, and a checkout in a big repository can take
+// longer. An open native port keeps the worker alive instead.
+function ask(message) {
+  return new Promise((resolve) => {
+    const port = chrome.runtime.connectNative(HOST);
+    let replied = false;
+
+    port.onMessage.addListener((reply) => {
+      replied = true;
+      port.disconnect();
+      resolve(reply);
+    });
+    port.onDisconnect.addListener(() => {
+      if (!replied) {
+        const why = chrome.runtime.lastError?.message ?? "it exited without a reply";
+
+        resolve({ ok: false, error: `Chrome couldn't run ${HOST}: ${why}` });
+      }
+    });
+    port.postMessage(message);
+  });
+}
+
 async function review(tab) {
   const match = PULL.exec(tab.url ?? "");
 
@@ -25,13 +49,7 @@ async function review(tab) {
 
   await show(tab.id, "…", `Opening ${name} in Rex…`);
 
-  let reply;
-
-  try {
-    reply = await chrome.runtime.sendNativeMessage(HOST, { owner, repo, number: Number(number) });
-  } catch (error) {
-    reply = { ok: false, error: `Chrome couldn't run ${HOST}: ${error.message}` };
-  }
+  const reply = await ask({ owner, repo, number: Number(number) });
 
   if (!reply.ok) {
     await show(tab.id, "!", `Opening ${name} failed: ${reply.error}`, RED);

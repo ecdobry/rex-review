@@ -22,33 +22,44 @@ local function settings()
   }
 end
 
+local function success(stdout)
+  return { ok = true, code = 0, stdout = stdout or "", stderr = "" }
+end
+
 -- A fake server and file system. `files` lists the paths that exist, and `windows` the review
--- session's tabs.
-local function fake(files, windows)
+-- session's tabs. `options.results` maps a command prefix to the result it gets, `options.pr` is
+-- what `gh pr view` reports, and `options.client` stands in for rex.client, or is false for none.
+local function fake(files, windows, options)
   local log = { commands = {}, calls = {} }
 
-  local function ok(stdout)
-    return { ok = true, code = 0, stdout = stdout or "", stderr = "" }
-  end
+  options = options or {}
 
   local function exec(argv)
-    log.commands[#log.commands + 1] = table.concat(argv, " ")
+    local command = table.concat(argv, " ")
+
+    log.commands[#log.commands + 1] = command
+
+    for prefix, result in pairs(options.results or {}) do
+      if command:sub(1, #prefix) == prefix then
+        return result
+      end
+    end
 
     local program = argv[1]
 
     if program == "test" then
-      return files[argv[3]] and ok() or { ok = false, code = 1, stdout = "", stderr = "" }
+      return files[argv[3]] and success() or { ok = false, code = 1, stdout = "", stderr = "" }
     elseif program == "gh" then
-      return ok("PR")
+      return success("PR")
     elseif program == "jj" and argv[6] == "log" then
-      return ok(argv[10]:match("fork_point") and "base1\n" or "head1\n")
+      return success(argv[10]:match("fork_point") and "base1\n" or "head1\n")
     elseif program == "git" and argv[4] == "rev-parse" then
-      return ok("head1\n")
+      return success("head1\n")
     elseif program == "git" and argv[4] == "merge-base" then
-      return ok("base1\n")
+      return success("base1\n")
     end
 
-    return ok()
+    return success()
   end
 
   local function call(method, args)
@@ -72,7 +83,8 @@ local function fake(files, windows)
       decode = function(text)
         assert(text == "PR", "unexpected JSON: " .. text)
 
-        return { headRefName = "feature", baseRefName = "main", isCrossRepository = false }
+        return options.pr
+          or { headRefName = "feature", baseRefName = "main", isCrossRepository = false }
       end,
     },
     client = {
@@ -81,6 +93,10 @@ local function fake(files, windows)
       end,
     },
   }
+
+  if options.client ~= nil then
+    rex.client = options.client or nil
+  end
 
   return log
 end
@@ -192,11 +208,160 @@ function tests.opens_a_git_worktree_from_a_plain_git_clone()
   local ok, result = run(pull())
 
   assert(ok, result)
+  assert(has_command(log, "git -C " .. CLONE .. " worktree prune"), "didn't prune worktrees")
   assert(
     has_command(log, "git -C " .. CLONE .. " worktree add --detach /reviews/api/7 head1"),
     "no worktree added"
   )
   assert(result.base == "base1", "wrong base")
+end
+
+function tests.forgets_a_workspace_whose_checkout_was_deleted()
+  local files = { [CLONE .. "/.jj"] = true, [CLONE .. "/.git"] = true }
+  local log = fake(files, {}, {
+    results = {
+      [JJ .. "workspace list"] = success("default\t" .. CLONE .. "\npr-7\t/reviews/api/7\n"),
+    },
+  })
+  local ok, result = run(pull())
+
+  assert(ok, result)
+  assert(has_command(log, JJ .. "workspace forget pr-7"), "didn't forget the workspace")
+  assert(has_command(log, "git -C " .. CLONE .. " worktree prune"), "didn't prune worktrees")
+  assert(has_command(log, JJ .. "workspace add --name pr-7"), "no workspace added")
+end
+
+function tests.keeps_a_workspace_of_the_same_name_at_another_path()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {}, {
+    results = { [JJ .. "workspace list"] = success("pr-7\t/old/7\n") },
+  })
+  local ok, err = run(pull())
+
+  assert(not ok and err:find("jj workspace pr-7 is at /old/7, not /reviews/api/7", 1, true), err)
+  assert(not has_command(log, JJ .. "workspace forget"), "forgot a workspace in use")
+end
+
+function tests.removes_the_empty_checkout_when_the_add_fails()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {}, {
+    results = {
+      [JJ .. "workspace add"] = { ok = false, code = 1, stdout = "", stderr = "disk full\n" },
+    },
+  })
+  local ok, err = run(pull())
+
+  assert(not ok and err:match("failed: disk full$"), err)
+  assert(has_command(log, "rmdir /reviews/api/7"), "left the empty checkout")
+  assert(find_call(log, "session.new_window") == nil, "opened a tab")
+end
+
+function tests.rejects_a_placeholder_a_setting_doesnt_take_before_running_anything()
+  local cases = {
+    { key = "prompt", value = "Review {prompt}" },
+    { key = "checkout", value = "/reviews/{path}" },
+    { key = "checkout", value = "/reviews/{head}" },
+  }
+
+  for _, case in ipairs(cases) do
+    local log = fake({ [CLONE .. "/.jj"] = true }, {})
+    local args = pull()
+
+    args.settings[case.key] = case.value
+
+    local ok, err = run(args)
+
+    assert(not ok and err:match("isn't a placeholder this template takes"), err)
+    assert(#log.commands == 0, case.value .. " ran " .. tostring(log.commands[1]))
+  end
+end
+
+function tests.drops_a_trailing_slash_from_the_checkout()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {})
+  local args = pull()
+
+  args.settings.checkout = "/reviews/{repo}/{number}//"
+
+  local ok, result = run(args)
+
+  assert(ok, result)
+  assert(result.path == "/reviews/api/7", result.path)
+  assert(has_command(log, "mkdir -p /reviews/api/"), "wrong parent")
+end
+
+function tests.rejects_a_relative_checkout_before_running_anything()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {})
+  local args = pull()
+
+  args.settings.checkout = "reviews/{number}"
+
+  local ok, err = run(args)
+
+  assert(not ok and err:match("settings.checkout must be an absolute path"), err)
+  assert(#log.commands == 0, "ran " .. tostring(log.commands[1]))
+end
+
+function tests.rejects_a_repo_or_number_that_isnt_valid()
+  fake({}, {})
+
+  local ok, err = run(pull({ repo = "a/b" }))
+
+  assert(not ok and err:match("`repo` must be a GitHub repository name"), err)
+
+  ok, err = run(pull({ number = 1.5 }))
+
+  assert(not ok and err:match("`number` must be a pull request number"), err)
+end
+
+function tests.rejects_a_pull_request_from_a_fork()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {}, {
+    pr = { headRefName = "feature", baseRefName = "main", isCrossRepository = true },
+  })
+  local ok, err = run(pull())
+
+  assert(not ok and err:match("acme/api#7 comes from a fork"), err)
+  assert(not has_command(log, JJ .. "git fetch"), "fetched")
+end
+
+function tests.reports_what_a_failed_command_printed()
+  fake({ [CLONE .. "/.jj"] = true }, {}, {
+    results = { gh = { ok = false, code = 1, stdout = "", stderr = "not logged in\n" } },
+  })
+
+  local ok, err = run(pull())
+
+  assert(not ok and err:match("^`gh pr view 7 .*` failed: not logged in$"), err)
+end
+
+function tests.reports_a_command_that_timed_out()
+  fake({ [CLONE .. "/.jj"] = true }, {}, {
+    results = {
+      [JJ .. "git fetch"] = { ok = false, timed_out = true, stdout = "", stderr = "" },
+    },
+  })
+
+  local ok, err = run(pull())
+
+  assert(not ok and err:match("git fetch .* failed: it timed out$"), err)
+end
+
+function tests.has_no_warning_when_the_app_switches_to_the_tab()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {}, {
+    client = { queue = function() end },
+  })
+  local ok, result = run(pull())
+
+  assert(ok, result)
+  assert(result.warning == nil, result.warning)
+  assert(find_call(log, "session.focus_window").window_id == "window:new", "didn't focus")
+end
+
+function tests.warns_when_no_app_is_connected()
+  fake({ [CLONE .. "/.jj"] = true }, {}, { client = false })
+
+  local ok, result = run(pull())
+
+  assert(ok, result)
+  assert(result.tab == "new", "didn't open the tab")
+  assert(result.warning:match("no Rex app is connected"), result.warning)
 end
 
 function tests.focuses_an_open_tab_and_keeps_its_checkout()
