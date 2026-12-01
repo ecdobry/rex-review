@@ -19,7 +19,7 @@ let
   cfg = config.programs.rex-review;
 
   # background.js sends to this host name.
-  hostName = "io.github.ecdobry.rex_review";
+  hostName = "rex_review";
 
   # Chrome derives this ID from the `key` in extension/manifest.json.
   extensionId = "kjbaoanldejiailoddkekcobjlgimdgj";
@@ -49,7 +49,7 @@ let
 in
 {
   options.programs.rex-review = {
-    enable = mkEnableOption "the Review in Rex Chrome extension and its native messaging host";
+    enable = mkEnableOption "the Rex Review Chrome extension and its native messaging host";
 
     package = mkOption {
       type = types.package;

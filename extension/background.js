@@ -1,7 +1,7 @@
 // Sends the pull request in the active tab to the rex-review native messaging host, which opens it
 // in Rex. The badge shows progress, and the button's tooltip shows the outcome.
 
-const HOST = "io.github.ecdobry.rex_review";
+const HOST = "rex_review";
 const PULL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#]|$)/;
 const RED = "#c62828";
 const GREY = "#616161";

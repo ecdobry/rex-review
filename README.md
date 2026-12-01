@@ -1,4 +1,4 @@
-# Review in Rex
+# Rex Review
 
 A Chrome extension that opens the GitHub pull request in the current tab in a [Rex](https://www.superlogical.com/rex) review tab. The tab has the pull request checked out, with the panes you configure: by default, [Hunk](https://github.com/modem-dev/hunk) on the diff, Claude Code reviewing it, and a shell.
 
@@ -11,7 +11,7 @@ Chrome extension ──native messaging──▶ rex-review-host ──rex do─
  (extension/)                          (host/)                     (review.lua)
 ```
 
-1. **The extension** reads the owner, repository and number from the tab's URL. It sends them to the native messaging host `io.github.ecdobry.rex_review`. The button's badge shows progress, and its tooltip shows the result or the error.
+1. **The extension** reads the owner, repository and number from the tab's URL. It sends them to the native messaging host `rex_review`. The button's badge shows progress, and its tooltip shows the result or the error.
 2. **The native messaging host** is a small Python program that Chrome starts for each click. It adds your settings from the JSON file that `REX_REVIEW_CONFIG` names, and runs `rex do review.lua --args <json>`.
 3. **review.lua** does the work:
    1. It finds your local clone, and runs `gh pr view` to get the pull request's branches.
@@ -122,11 +122,11 @@ To install by hand:
    ```
 
 3. Write an executable wrapper that sets `REX_REVIEW_CONFIG` to the config file, puts `gh` and `jj` or `git` on `PATH`, and runs `host/rex_review_host.py`. Chrome starts the host with launchd's minimal PATH.
-4. Save this as `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/io.github.ecdobry.rex_review.json`:
+4. Save this as `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/rex_review.json`:
 
    ```json
    {
-     "name": "io.github.ecdobry.rex_review",
+     "name": "rex_review",
      "description": "Opens GitHub pull requests in Rex review tabs",
      "path": "/absolute/path/to/your/wrapper",
      "type": "stdio",
