@@ -376,6 +376,32 @@ function tests.focuses_an_open_tab_and_keeps_its_checkout()
   assert(not has_command(log, JJ .. "workspace"), "added a workspace")
 end
 
+function tests.leaves_the_tab_in_the_background_without_focus()
+  local queued = false
+  local log = fake({ [CLONE .. "/.jj"] = true }, {}, {
+    client = {
+      queue = function()
+        queued = true
+      end,
+    },
+  })
+  local ok, result = run(pull({ focus = false }))
+
+  assert(ok, result)
+  assert(result.tab == "new", "didn't open the tab")
+  assert(result.warning == nil, result.warning)
+  assert(find_call(log, "session.focus_window") == nil, "focused the tab")
+  assert(not queued, "switched the app to the tab")
+end
+
+function tests.rejects_a_focus_that_isnt_a_boolean()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {})
+  local ok, err = run(pull({ focus = "no" }))
+
+  assert(not ok and err:match("^`focus` must be true or false"), err)
+  assert(#log.commands == 0, "ran a command")
+end
+
 local failed = 0
 local names = {}
 
