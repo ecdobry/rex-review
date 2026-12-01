@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Chrome native messaging host that opens a GitHub pull request in Rex.
+
+The extension sends one message, {"owner", "repo", "number"}. The host runs
+review.lua with it and with the settings from the JSON file that
+REX_REVIEW_CONFIG names:
+
+    {"rex": "/path/to/rex", "script": "/path/to/review.lua", "settings": {...}}
+
+It replies with {"ok": true, "result": ...} or {"ok": false, "error": "..."}.
+review.lua checks the arguments.
+"""
+
+import json
+import os
+import struct
+import subprocess
+import sys
+
+FIELDS = ("owner", "repo", "number")
+
+# A jj workspace or git worktree can take minutes to make in a big repository.
+TIMEOUT_SECONDS = 900
+
+
+def read_message(stream):
+    header = stream.read(4)
+
+    if len(header) != 4:
+        raise ValueError("Chrome closed stdin before it sent a message.")
+
+    (length,) = struct.unpack("=I", header)
+
+    return json.loads(stream.read(length))
+
+
+def write_message(stream, message):
+    data = json.dumps(message).encode()
+
+    stream.write(struct.pack("=I", len(data)))
+    stream.write(data)
+    stream.flush()
+
+
+def load_config():
+    path = os.environ.get("REX_REVIEW_CONFIG")
+
+    if not path:
+        raise RuntimeError("REX_REVIEW_CONFIG isn't set. Install the host with the Nix module.")
+
+    with open(path) as file:
+        return json.load(file)
+
+
+def open_review(message, config):
+    args = {key: message.get(key) for key in FIELDS}
+    args["settings"] = config["settings"]
+    command = [config["rex"], "do", config["script"], "--json", "--args", json.dumps(args)]
+    done = subprocess.run(
+        command, check=False, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+    )
+
+    if done.returncode != 0:
+        why = (done.stderr or done.stdout).strip()
+
+        return {"ok": False, "error": why.removeprefix("Error: ")}
+
+    return {"ok": True, "result": json.loads(done.stdout)}
+
+
+def main():
+    try:
+        reply = open_review(read_message(sys.stdin.buffer), load_config())
+    # Chrome drops a host's stderr, so every failure goes to the extension.
+    except Exception as error:  # noqa: BLE001
+        reply = {"ok": False, "error": f"{type(error).__name__}: {error}"}
+
+    write_message(sys.stdout.buffer, reply)
+
+
+if __name__ == "__main__":
+    main()
