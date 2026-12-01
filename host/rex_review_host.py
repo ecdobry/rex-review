@@ -18,9 +18,11 @@ import subprocess
 import sys
 
 FIELDS = ("owner", "repo", "number")
+CONFIG_KEYS = ("rex", "script", "settings")
 
-# A jj workspace or git worktree can take minutes to make in a big repository.
-TIMEOUT_SECONDS = 900
+# review.lua's own time limits add up to about 1200 seconds: 300 to fetch, 600 to make a checkout,
+# and 30 for each other command. A longer limit lets the script report its own timeouts.
+TIMEOUT_SECONDS = 1500
 
 
 def read_message(stream):
@@ -49,19 +51,36 @@ def load_config():
         raise RuntimeError("REX_REVIEW_CONFIG isn't set. Install the host with the Nix module.")
 
     with open(path) as file:
-        return json.load(file)
+        config = json.load(file)
+
+    missing = [key for key in CONFIG_KEYS if not isinstance(config, dict) or key not in config]
+
+    if missing:
+        raise RuntimeError(
+            f"{path} has no {', '.join(missing)}. Add it, or reinstall the host with the Nix module."
+        )
+
+    return config
 
 
 def open_review(message, config):
     args = {key: message.get(key) for key in FIELDS}
     args["settings"] = config["settings"]
     command = [config["rex"], "do", config["script"], "--json", "--args", json.dumps(args)]
-    done = subprocess.run(
-        command, check=False, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
-    )
+
+    try:
+        done = subprocess.run(
+            command, check=False, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "error": f"Rex didn't open the pull request within {TIMEOUT_SECONDS} seconds.",
+        }
 
     if done.returncode != 0:
-        why = (done.stderr or done.stdout).strip()
+        why = done.stderr.strip() or done.stdout.strip()
+        why = why or f"{config['rex']} exited with status {done.returncode} and printed nothing."
 
         return {"ok": False, "error": why.removeprefix("Error: ")}
 

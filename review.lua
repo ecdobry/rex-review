@@ -9,8 +9,9 @@
 --   prompt      Text that a layout command gets as {prompt}.
 --   layout      The tab's panes, as a tree of `split` and `pane` nodes.
 --
--- Templates take {owner}, {repo}, {number}, {path}, {base}, {head} and {prompt}. {path} is the
--- checkout, {head} the pull request's head commit, and {base} the commit GitHub diffs it against.
+-- Every template takes {owner}, {repo} and {number}. `prompt` also takes {path}, {base} and
+-- {head}, and `layout` also takes {prompt}. {path} is the checkout, {head} the pull request's head
+-- commit, and {base} the commit GitHub diffs it against.
 --
 -- The clone must have GitHub as its `origin` remote. A clone with a .jj directory gets a jj
 -- workspace. Any other git clone gets a git worktree. A pull request whose tab is open gets that
@@ -139,6 +140,11 @@ local function pull_request(args)
   return pr
 end
 
+-- A worktree whose directory was deleted stays registered, and git refuses to add one at its path.
+local function prune_worktrees(repository)
+  run({ "git", "-C", repository, "worktree", "prune" })
+end
+
 -- A revset string literal, so jj never reads a branch name as revset syntax.
 local function literal(text)
   return '"' .. text:gsub('[\\"]', "\\%0") .. '"'
@@ -187,17 +193,44 @@ function jj.fetch(repository, pr)
   return head, base
 end
 
+-- A workspace whose directory was deleted stays registered, and blocks a new one with its name.
+-- Only a workspace registered at `path` is forgotten, since one elsewhere may still be in use.
+function jj.forget_stale(repository, path, name)
+  local listed = jj.run(repository, {
+    "workspace",
+    "list",
+    "--ignore-working-copy",
+    "-T",
+    'name ++ "\\t" ++ if(root, root) ++ "\\n"',
+  })
+
+  local elsewhere =
+    "jj workspace %s is at %s, not %s. Run `jj --repository %s workspace forget %s`."
+
+  for found, root in listed:gmatch("([^\t\n]+)\t([^\n]*)") do
+    if found == name then
+      if root ~= path then
+        local where = root ~= "" and root or "a path jj didn't record"
+
+        fail(elsewhere:format(name, where, path, repository, name))
+      end
+
+      jj.run(repository, { "workspace", "forget", name })
+    end
+  end
+
+  -- jj makes a git worktree for each workspace in a colocated repository.
+  if exists(repository .. "/.git") then
+    prune_worktrees(repository)
+  end
+end
+
 -- jj names each workspace, and the name must be unique in the repository.
 function jj.add(repository, path, head, number)
-  jj.run(repository, {
-    "workspace",
-    "add",
-    "--name",
-    ("pr-%d"):format(number),
-    "--revision",
-    head,
-    path,
-  }, 600)
+  local name = ("pr-%d"):format(number)
+
+  jj.forget_stale(repository, path, name)
+  jj.run(repository, { "workspace", "add", "--name", name, "--revision", head, path }, 600)
 end
 
 local git = {}
@@ -230,6 +263,7 @@ function git.fetch(repository, pr)
 end
 
 function git.add(repository, path, head)
+  prune_worktrees(repository)
   git.run(repository, { "worktree", "add", "--detach", path, head }, 600)
 end
 
@@ -250,15 +284,35 @@ local function backend(repository)
   )
 end
 
+-- The checkout's absolute path, without a trailing slash.
+local function checkout_path(settings, values)
+  local path = expand(fill(settings.checkout, values)):gsub("/+$", "")
+
+  if path:sub(1, 1) ~= "/" then
+    fail(
+      ("settings.checkout must be an absolute path or start with ~/, not %q."):format(
+        settings.checkout
+      )
+    )
+  end
+
+  return path
+end
+
 local function check_out(vcs, repository, values, number)
   if exists(values.path) then
     return false
   end
 
-  local parent = values.path:match("^(.*)/[^/]+$")
+  run({ "mkdir", "-p", values.path:match("^(.*/)[^/]+$") })
 
-  run({ "mkdir", "-p", parent })
-  vcs.add(repository, values.path, values.head, number)
+  local ok, err = pcall(vcs.add, repository, values.path, values.head, number)
+
+  if not ok then
+    -- A failed add can leave an empty directory, which the next run would open as the checkout.
+    exec({ "rmdir", values.path })
+    error(err, 0)
+  end
 
   return true
 end
@@ -332,6 +386,10 @@ end
 local function show(session_id, window_id)
   call("session.focus_window", { session_id = session_id, window_id = window_id })
 
+  if rex.client == nil then
+    return "The Rex app didn't switch to the tab: no Rex app is connected."
+  end
+
   local ok, err = pcall(rex.client.queue, "session.select", {
     session_id = session_id,
     window_id = window_id,
@@ -347,16 +405,17 @@ local function show(session_id, window_id)
   return ("The Rex app didn't switch to the tab: %s"):format(why)
 end
 
--- Fills every template with stand-in values, so a bad setting fails before anything changes.
+-- Fills the templates that are filled after the fetch, with stand-ins for the values they get, so
+-- a bad setting fails before anything changes.
 local function preflight(settings, values)
-  local probe = { path = "", base = "", head = "", prompt = "" }
+  local probe = { path = "", base = "", head = "" }
 
   for key, value in pairs(values) do
     probe[key] = value
   end
 
-  fill(settings.checkout, probe)
   fill(settings.prompt, probe)
+  probe.prompt = ""
   build(settings.layout, probe, "")
 end
 
@@ -365,15 +424,16 @@ local function open(args)
 
   local settings = args.settings
   local values = { owner = args.owner, repo = args.repo, number = args.number }
+  local repository = expand(fill(settings.repository, values))
+  local path = checkout_path(settings, values)
 
   preflight(settings, values)
 
-  local repository = expand(fill(settings.repository, values))
   local vcs = backend(repository)
   local pr = pull_request(args)
 
   values.head, values.base = vcs.fetch(repository, pr)
-  values.path = expand(fill(settings.checkout, values))
+  values.path = path
 
   local created = check_out(vcs, repository, values, args.number)
   local session_id = session(settings.session)

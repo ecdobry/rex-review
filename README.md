@@ -54,7 +54,7 @@ The module supports macOS and Google Chrome only.
 | Option | Default | Description |
 | --- | --- | --- |
 | `repository` | required | Where your clone of each repository is. Its `origin` remote must be GitHub. |
-| `checkout` | `$XDG_DATA_HOME/rex-review/checkouts/{owner}/{repo}/{number}` | Where each pull request's checkout goes. |
+| `checkout` | `$XDG_DATA_HOME/rex-review/checkouts/{owner}/{repo}/{number}` | Where each pull request's checkout goes. It must be an absolute path or start with `~/`. |
 | `session` | `"review"` | The label of the Rex session that holds review tabs. |
 | `prompt` | Asks Claude Code to walk you through the diff in Hunk | Text that layout commands get as `{prompt}`. |
 | `layout` | Hunk, with Claude Code above a shell | The tab's panes. See [Layout](#layout). |
@@ -137,7 +137,7 @@ To install by hand:
 ## Limits
 
 - Pull requests from forks fail, because review.lua fetches only from `origin`.
-- An existing checkout isn't moved to the pull request's new head. The diff command still gets the new `{base}` and `{head}`.
+- An existing checkout isn't moved to the pull request's new head. The diff command still gets the new `{base}` and `{head}`. To start over, delete the checkout's directory. The next click makes a new checkout there.
 - Each repository needs a local clone at `repository`. review.lua doesn't clone.
 
 ## Develop
