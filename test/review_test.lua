@@ -203,6 +203,23 @@ function tests.opens_a_jj_workspace_in_a_new_tab()
   assert(diff.options.cwd == "/reviews/api/7", "wrong cwd")
 end
 
+function tests.updates_a_stale_clone_before_it_runs_jj()
+  local log = fake({ [CLONE .. "/.jj"] = true }, {})
+  local ok, result = run(pull())
+
+  assert(ok, result)
+
+  local first
+
+  for _, command in ipairs(log.commands) do
+    if command:sub(1, 3) == "jj " then
+      first = first or command
+    end
+  end
+
+  assert(first == JJ .. "workspace update-stale", "first jj command: " .. tostring(first))
+end
+
 function tests.opens_a_git_worktree_from_a_plain_git_clone()
   local log = fake({ [CLONE .. "/.git"] = true }, {})
   local ok, result = run(pull())
@@ -373,7 +390,7 @@ function tests.focuses_an_open_tab_and_keeps_its_checkout()
   assert(result.tab == "existing" and not result.created, "made a new tab or checkout")
   assert(find_call(log, "session.new_window") == nil, "made a window")
   assert(find_call(log, "session.focus_window").window_id == "window:old", "didn't focus")
-  assert(not has_command(log, JJ .. "workspace"), "added a workspace")
+  assert(not has_command(log, JJ .. "workspace add"), "added a workspace")
 end
 
 function tests.leaves_the_tab_in_the_background_without_focus()
