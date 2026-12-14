@@ -169,6 +169,10 @@ end
 
 -- Returns the head commit, and the fork point that GitHub diffs it against.
 function jj.fetch(repository, pr)
+  -- A command in another workspace can rewrite the clone's working-copy commit, which leaves the
+  -- clone stale. jj then refuses every command there, and `workspace add` has no flag to skip the
+  -- check. update-stale keeps unsnapshotted edits in a new commit, and a fresh clone is left as is.
+  jj.run(repository, { "workspace", "update-stale" })
   jj.run(repository, {
     "git",
     "fetch",
